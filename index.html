@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Cesto dell'Elfo - Raccogli le Decorazioni</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none}
+body{font-family:system-ui,Segoe UI,Arial,sans-serif;background:linear-gradient(180deg,#081c34,#173f63);color:#fff;min-height:100dvh;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none}
+#wrap{position:relative;width:100%;max-width:480px;height:100dvh;max-height:760px;background:linear-gradient(180deg,#0b2748,#1d5c7a 75%,#eaf6ff 75.2%);overflow:hidden;box-shadow:0 10px 40px #0009}
+canvas{display:block;width:100%;height:100%}
+#hud{position:absolute;top:10px;left:10px;right:10px;display:flex;gap:8px;justify-content:space-between;font-weight:700;font-size:15px;pointer-events:none;z-index:5}
+.badge{background:#0008;border:1px solid #fff5;border-radius:99px;padding:6px 11px}
+#overlay{position:absolute;inset:0;background:#07182ccc;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;z-index:10;backdrop-filter:blur(3px)}
+#overlay.hidden{display:none}
+h1{font-size:2rem;color:#ffd75e;margin-bottom:12px;text-shadow:0 3px 12px #000}
+p{line-height:1.55;margin-bottom:16px;color:#e8f2ff}
+.stats{background:#ffffff1c;border-radius:14px;padding:12px 22px;margin-bottom:18px;font-size:1.05rem;line-height:1.6}
+button{background:linear-gradient(135deg,#e63946,#b51f2d);color:#fff;border:2px solid #ffd75e;border-radius:99px;padding:14px 36px;font-size:1.15rem;font-weight:800;cursor:pointer}
+button:active{transform:scale(.96)}
+#hint{position:absolute;bottom:8px;width:100%;text-align:center;font-size:12px;color:#345;pointer-events:none;z-index:4}
+#combo{position:absolute;top:58px;width:100%;text-align:center;font-weight:900;color:#ffd75e;text-shadow:0 2px 6px #000;pointer-events:none;z-index:5}
+</style></head><body>
+<div id="wrap">
+<div id="hud"><div class="badge">⭐ <span id="score">0</span></div><div class="badge">⏰ <span id="time">60</span></div><div class="badge">🏆 <span id="best">0</span></div></div>
+<div id="combo"></div><canvas id="c"></canvas>
+<div id="hint">Frecce, mouse o touch per muovere il cesto</div>
+<div id="overlay"><h1 id="title">🎄 Cesto dell'Elfo</h1><p id="desc">Raccogli le decorazioni colorate che cadono!<br>Stesso colore di fila = <b>combo</b> con punti extra.<br>Evita le <b>palline rotte</b> 💥: tolgono punti e azzerano la combo.<br>Hai <b>60 secondi</b>.</p><div class="stats" id="stats">Record: <b id="startBest">0</b></div><button id="btn">INIZIA</button></div>
+</div>
+<script>
+const cv=document.getElementById('c'),x=cv.getContext('2d'),wrap=document.getElementById('wrap');
+const $=id=>document.getElementById(id);
+let W,H,state='menu',score=0,time=60,last=0,spawnT=0,combo=0,lastColor=null,items=[],snow=[],parts=[],keys={},target=null;
+let best=+localStorage.getItem('cesto_best')||0;
+const basket={x:0,w:86,h:44};
+const colors=[['#e63946','rosso'],['#ffd75e','oro'],['#2ec4b6','verde'],['#4cc9f0','blu'],['#f72585','rosa']];
+function resize(){W=cv.width=wrap.clientWidth;H=cv.height=wrap.clientHeight;if(!basket.x)basket.x=W/2}
+addEventListener('resize',resize);resize();
+snow=Array.from({length:70},()=>({x:Math.random()*999,y:Math.random()*999,r:1+Math.random()*2.6,v:.6+Math.random()*1.5,s:Math.random()*6}));
+function hud(){$('score').textContent=score;$('time').textContent=Math.max(0,Math.ceil(time));$('best').textContent=best;$('combo').textContent=combo>1?'🔥 COMBO x'+combo:''}
+function start(){score=0;time=60;combo=0;lastColor=null;items=[];parts=[];spawnT=0;basket.x=W/2;state='play';$('overlay').classList.add('hidden');hud()}
+function end(){state='over';if(score>best){best=score;localStorage.setItem('cesto_best',best)}$('title').textContent='⏰ Tempo scaduto!';$('desc').innerHTML='Ottimo lavoro, elfo decoratore!';$('stats').innerHTML='Punteggio: <b>'+score+'</b><br>Record: <b>'+best+'</b>';$('btn').textContent='RICOMINCIA';$('overlay').classList.remove('hidden');hud()}
+$('btn').onclick=start;
+function spawn(){const broken=Math.random()<.18,c=colors[Math.floor(Math.random()*colors.length)];items.push({x:26+Math.random()*(W-52),y:-26,r:17,vy:2.2+Math.random()*1.8+(60-time)/45,broken,color:c[0],name:c[1],rot:Math.random()*6})}
+function burst(px,py,col){for(let i=0;i<14;i++){const a=Math.random()*6.28,s=1+Math.random()*3;parts.push({x:px,y:py,vx:Math.cos(a)*s,vy:Math.sin(a)*s-1,life:30,col})}}
+function drawElfBasket(){const y=H-92;x.save();x.translate(basket.x,y);
+// elfo
+x.fillStyle='#2f9e44';x.beginPath();x.roundRect(-15,-34,30,34,9);x.fill();
+x.fillStyle='#ffd8a8';x.beginPath();x.arc(0,-44,14,0,7);x.fill();
+x.fillStyle='#e63946';x.beginPath();x.moveTo(-16,-52);x.lineTo(16,-52);x.lineTo(5,-78);x.closePath();x.fill();
+x.fillStyle='#fff';x.fillRect(-17,-55,34,6);x.beginPath();x.arc(5,-79,5,0,7);x.fill();
+x.fillStyle='#222';x.beginPath();x.arc(-5,-45,2,0,7);x.arc(5,-45,2,0,7);x.fill();
+x.strokeStyle='#b5651d';x.lineWidth=4;x.beginPath();x.arc(0,2,34,Math.PI,0);x.stroke();
+// cesto
+const g=x.createLinearGradient(0,0,0,44);g.addColorStop(0,'#c98a3d');g.addColorStop(1,'#8a5a22');x.fillStyle=g;
+x.beginPath();x.moveTo(-43,0);x.lineTo(43,0);x.lineTo(34,42);x.lineTo(-34,42);x.closePath();x.fill();
+x.strokeStyle='#6e4517';x.lineWidth=2;for(let i=-2;i<=2;i++){x.beginPath();x.moveTo(i*16,2);x.lineTo(i*13,40);x.stroke()}
+x.beginPath();x.moveTo(-40,15);x.lineTo(40,15);x.moveTo(-37,29);x.lineTo(37,29);x.stroke();
+x.restore()}
+function drawItem(it){x.save();x.translate(it.x,it.y);
+x.strokeStyle='#ffffffaa';x.lineWidth=1.5;x.beginPath();x.moveTo(0,-it.r-12);x.lineTo(0,-it.r+2);x.stroke();
+x.fillStyle='#c0c8d0';x.fillRect(-5,-it.r-3,10,7);
+if(it.broken){x.fillStyle='#5a5a66';x.beginPath();x.arc(0,0,it.r,0,7);x.fill();x.strokeStyle='#222';x.lineWidth=2.5;x.beginPath();x.moveTo(-10,-12);x.lineTo(-2,-2);x.lineTo(-9,5);x.lineTo(1,13);x.moveTo(-2,-2);x.lineTo(9,-6);x.lineTo(6,7);x.stroke();x.font='15px serif';x.textAlign='center';x.fillText('💥',0,6)}
+else{const g=x.createRadialGradient(-6,-7,3,0,0,it.r);g.addColorStop(0,'#ffffff');g.addColorStop(.35,it.color);g.addColorStop(1,it.color);x.fillStyle=g;x.beginPath();x.arc(0,0,it.r,0,7);x.fill();x.strokeStyle='#ffffff88';x.stroke();x.fillStyle='#ffffffcc';x.beginPath();x.arc(-6,-7,4,0,7);x.fill()}
+x.restore()}
+function loop(ts){const dt=Math.min(.05,(ts-last)/1000||0);last=ts;x.clearRect(0,0,W,H);
+// neve
+x.fillStyle='#ffffffcc';for(const s of snow){s.y+=s.v;s.x+=Math.sin(ts/900+s.s)*.3;if(s.y>H){s.y=-4;s.x=Math.random()*W}if(s.x>W)s.x=0;x.beginPath();x.arc(s.x%W,s.y,s.r,0,7);x.fill()}
+// suolo
+x.fillStyle='#f4faff';x.beginPath();x.moveTo(0,H-34);x.quadraticCurveTo(W*.3,H-48,W*.55,H-34);x.quadraticCurveTo(W*.8,H-22,W,H-38);x.lineTo(W,H);x.lineTo(0,H);x.fill();
+if(state==='play'){time-=dt;if(time<=0){time=0;end()}spawnT-=dt;if(spawnT<=0){spawn();spawnT=Math.max(.38,.78-(60-time)/130)}
+if(keys.ArrowLeft||keys.a)basket.x-=7;if(keys.ArrowRight||keys.d)basket.x+=7;
+if(target!==null){const d=target-basket.x;basket.x+=Math.sign(d)*Math.min(Math.abs(d),11)}
+basket.x=Math.max(46,Math.min(W-46,basket.x));
+const top=H-92;
+for(let i=items.length-1;i>=0;i--){const it=items[i];it.y+=it.vy;
+if(it.y+it.r>=top&&it.y<top+34&&Math.abs(it.x-basket.x)<52){items.splice(i,1);
+if(it.broken){score=Math.max(0,score-15);combo=0;lastColor=null;burst(it.x,top,'#888')}
+else{if(it.name===lastColor)combo++;else{combo=1;lastColor=it.name}score+=10+(combo-1)*5;burst(it.x,top,it.color)}
+hud();continue}
+if(it.y>H-24){items.splice(i,1);if(!it.broken){combo=0;lastColor=null;hud()}}}
+hud()}
+for(const it of items)drawItem(it);
+drawElfBasket();
+for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.x+=p.vx;p.y+=p.vy;p.vy+=.08;p.life--;x.globalAlpha=Math.max(0,p.life/30);x.fillStyle=p.col;x.beginPath();x.arc(p.x,p.y,3,0,7);x.fill();x.globalAlpha=1;if(p.life<=0)parts.splice(i,1)}
+requestAnimationFrame(loop)}
+addEventListener('keydown',e=>keys[e.key]=true);addEventListener('keyup',e=>keys[e.key]=false);
+function ptr(e){target=e.clientX-cv.getBoundingClientRect().left}
+cv.addEventListener('pointerdown',ptr);cv.addEventListener('pointermove',e=>{if(e.buttons||e.pointerType==='mouse')ptr(e)});
+wrap.addEventListener('touchmove',e=>{target=e.touches[0].clientX-cv.getBoundingClientRect().left;e.preventDefault()},{passive:false});
+$('startBest').textContent=best;hud();requestAnimationFrame(loop);
+</script></body></html>
